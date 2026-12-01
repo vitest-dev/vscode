@@ -38,7 +38,10 @@ export function waitForWsConnection(
   options?: ProcessSpawnOptions,
 ) {
   return new Promise<WsConnectionMetadata>((resolve, reject) => {
-    wss.once('connection', (ws) => {
+    function onConnection(ws: WebSocket) {
+      wss.off('error', onUnexpectedError)
+      wss.off('close', onUnexpectedExit)
+
       onWsConnection(
         ws,
         pkg,
@@ -48,20 +51,22 @@ export function waitForWsConnection(
         (err) => reject(err),
         options,
       )
-
-      wss.off('error', onUnexpectedError)
-      wss.off('exit', onUnexpectedExit)
-    })
+    }
 
     function onUnexpectedExit() {
+      wss.off('connection', onConnection)
+      wss.off('error', onUnexpectedError)
       reject(new Error('Cannot establish connection with Vitest process.'))
     }
 
     function onUnexpectedError(err: Error) {
+      wss.off('connection', onConnection)
+      wss.off('close', onUnexpectedExit)
       reject(err)
     }
 
-    wss.on('error', onUnexpectedError)
+    wss.once('connection', onConnection)
+    wss.once('error', onUnexpectedError)
     wss.once('close', onUnexpectedExit)
   })
 }
@@ -75,6 +80,12 @@ export function onWsConnection(
   onFail: (err: Error) => unknown,
   options?: ProcessSpawnOptions,
 ) {
+  function cleanup() {
+    ws.off('error', onError)
+    ws.off('message', onMessage)
+    ws.off('close', onExit)
+  }
+
   function onMessage(_message: any) {
     const message = JSON.parse(_message.toString()) as WorkerEvent
 
@@ -139,22 +150,22 @@ export function onWsConnection(
 
     if (message.type === 'error') {
       const error = new Error(`Vitest failed to start: \n${message.error}`)
+      cleanup()
       onFail(error)
+      ws.close()
+      return
     }
-    ws.off('error', onError)
-    ws.off('message', onMessage)
-    ws.off('close', onExit)
+    cleanup()
   }
 
   function onError(err: Error) {
     log.error('[API]', err)
+    cleanup()
     onFail(err)
-    ws.off('error', onError)
-    ws.off('message', onMessage)
-    ws.off('close', onExit)
   }
 
   function onExit(code: number) {
+    cleanup()
     onFail(new Error(`Vitest process exited with code ${code}`))
   }
 

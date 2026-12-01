@@ -80,14 +80,46 @@ export async function createVitestProcess(pkg: VitestPackage, options?: ProcessS
     }
   })
 
+  return waitForChildProcessConnection(vitest, server, wss, pkg, options)
+}
+
+export function waitForChildProcessConnection(
+  vitest: ChildProcessWithoutNullStreams,
+  server: Server,
+  wss: WebSocketServer,
+  pkg: VitestPackage,
+  options?: ProcessSpawnOptions,
+): Promise<ResolvedMeta> {
   return new Promise<ResolvedMeta>((resolve, reject) => {
+    let settled = false
+
+    function cleanupChildListeners() {
+      vitest.off('exit', onExit)
+      vitest.off('error', onError)
+    }
+
+    function fail(err: Error) {
+      if (settled) return
+      settled = true
+      cleanupChildListeners()
+      if (vitest.exitCode == null && vitest.signalCode == null && !vitest.killed) {
+        vitest.kill()
+      }
+      for (const client of wss.clients) {
+        client.terminate()
+      }
+      wss.close()
+      server.close(createErrorLogger('Failed to close server'))
+      reject(err)
+    }
+
     function onExit(code: number | null) {
-      reject(new Error(`Vitest process exited with code ${code}`))
+      fail(new Error(`Vitest process exited with code ${code}`))
     }
 
     function onError(error: Error) {
-      reject(error)
       log.error('Current PATH:', process.env.PATH)
+      fail(error)
     }
 
     vitest.on('exit', onExit)
@@ -95,16 +127,19 @@ export async function createVitestProcess(pkg: VitestPackage, options?: ProcessS
 
     waitForWsConnection(wss, pkg, 'child_process', options)
       .then((meta) => {
+        if (settled) {
+          meta.ws.close()
+          return
+        }
+        settled = true
+        cleanupChildListeners()
         const process = new ExtensionChildProcess(vitest, server, meta.ws)
         resolve({
           ...meta,
           process,
         })
-      }, reject)
-      .finally(() => {
-        vitest.off('exit', onExit)
-        vitest.off('exit', onError)
-      })
+      }, fail)
+      .finally(cleanupChildListeners)
   })
 }
 
