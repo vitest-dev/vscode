@@ -1,6 +1,5 @@
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type { WebSocket } from 'ws'
 import type { ResolvedMeta } from '../apiProcess'
 import type { VitestPackage } from './pkg'
 import type { ExtensionWorkerProcess } from './types'
@@ -47,7 +46,7 @@ export async function createVitestTerminalProcess(
       NODE_ENV: env.NODE_ENV ?? process.env.NODE_ENV ?? 'test',
     },
   })
-  // TODO: make sure it is desposed even if it throws, the same for child_process
+  const vitestProcess = new ExtensionTerminalProcess(terminal, server)
 
   const processId = await terminal.processId
   if (terminal.exitStatus && terminal.exitStatus.code != null) {
@@ -82,15 +81,23 @@ export async function createVitestTerminalProcess(
     wss.once('connection', () => {
       clearTimeout(timeout)
     })
-    waitForWsConnection(wss, pkg, 'terminal', { ...options, sendLog: true }).then(resolve, reject)
+    waitForWsConnection(wss, pkg, 'terminal', { ...options, sendLog: true }).then(
+      resolve,
+      (error) => {
+        vitestProcess.close()
+        reject(error)
+      },
+    )
   })
+
+  // stop the process if websocket connection was somehow closed
+  meta.ws.on('close', () => vitestProcess.close())
 
   meta.handlers.onProcessLog((type, message) => {
     log.worker(type === 'stderr' ? 'error' : 'info', message)
   })
 
   log.info('[API]', `${formatPkg(pkg)} terminal process ${processId} created`)
-  const vitestProcess = new ExtensionTerminalProcess(terminal, server, meta.ws)
   return {
     rpc: meta.rpc,
     metadata: meta.metadata,
@@ -123,7 +130,6 @@ export class ExtensionTerminalProcess implements ExtensionWorkerProcess {
   constructor(
     private readonly terminal: vscode.Terminal,
     server: Server,
-    ws: WebSocket,
   ) {
     const disposer = vscode.window.onDidCloseTerminal(async (e) => {
       if (e === terminal) {
@@ -133,9 +139,6 @@ export class ExtensionTerminalProcess implements ExtensionWorkerProcess {
         server.close(createErrorLogger('Failed to close server'))
         disposer.dispose()
       }
-    })
-    ws.on('close', () => {
-      this.close()
     })
   }
 
@@ -147,7 +150,7 @@ export class ExtensionTerminalProcess implements ExtensionWorkerProcess {
     return this.terminal.exitStatus !== undefined
   }
 
-  private close() {
+  close() {
     if (this.closed) {
       return
     }

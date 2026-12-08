@@ -18,6 +18,7 @@ type LaunchFixture = (options: {
   extensionPath?: string
   workspacePath?: string
   trace?: 'on' | 'off'
+  settings?: Record<string, unknown>
 }) => Promise<
   Context & {
     step: (name: string, fn: (context: Context) => void | Promise<void>) => Promise<void>
@@ -48,7 +49,7 @@ export const test = baseTest.extend<{ launch: LaunchFixture; taskName: string; l
       await fs.promises.mkdir(path.join(tempDir, 'user-data', 'User'), { recursive: true })
       await fs.promises.writeFile(
         path.join(tempDir, 'user-data', 'User', 'settings.json'),
-        JSON.stringify({ 'window.menuStyle': 'custom' }),
+        JSON.stringify({ 'window.menuStyle': 'custom', ...options.settings }),
       )
       // inherited from the extension host when tests run in a terminal inside
       // VS Code; it would force the spawned VS Code to run as plain Node
