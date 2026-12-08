@@ -39,30 +39,10 @@ export function waitForWsConnection(
 ) {
   return new Promise<WsConnectionMetadata>((resolve, reject) => {
     wss.once('connection', (ws) => {
-      onWsConnection(
-        ws,
-        pkg,
-        false,
-        shellType,
-        (meta) => resolve(meta),
-        (err) => reject(err),
-        options,
-      )
-
-      wss.off('error', onUnexpectedError)
-      wss.off('exit', onUnexpectedExit)
+      wss.off('error', reject)
+      onWsConnection(ws, pkg, false, shellType, resolve, reject, options)
     })
-
-    function onUnexpectedExit() {
-      reject(new Error('Cannot establish connection with Vitest process.'))
-    }
-
-    function onUnexpectedError(err: Error) {
-      reject(err)
-    }
-
-    wss.on('error', onUnexpectedError)
-    wss.once('close', onUnexpectedExit)
+    wss.on('error', reject)
   })
 }
 
