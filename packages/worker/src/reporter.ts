@@ -101,7 +101,11 @@ export class VSCodeReporter implements Reporter {
 
   onTestCaseResult(testCase: TestCase): void {
     if (testCase.result().state === 'failed') {
-      this.logFailedTask(getRunnerTask(testCase))
+      const task = getRunnerTask(testCase)
+      this.logFailedTask(task)
+      if (task.type === 'test' && task.fails && task.result?.state === 'fail') {
+        this.rpc.onTaskUpdate([[task.id, task.result, {}]])
+      }
     }
   }
 
@@ -146,23 +150,23 @@ export class VSCodeReporter implements Reporter {
   }
 
   onTaskUpdate(packs: RunnerTaskResultPack[]) {
-    this.rpc.onTaskUpdate(
-      // remove the meta because it is not used,
-      // mark todo tests with a result, because
-      // it is not set if the test was skipped during collection
-      packs.map((pack) => {
-        const task = this.vitest.state.idMap.get(pack[0])
-        if (pack[1] || !task) {
-          return [pack[0], pack[1], {}]
-        }
+    // Remove the meta because it is not used, and mark todo or skipped tests even without a result.
+    const updates = packs.flatMap<RunnerTaskResultPack>((pack) => {
+      const task = this.vitest.state.idMap.get(pack[0])
+      // Vitest can report a failure before finalizing test.fails. VS Code won't turn a failure into a pass.
+      // Report the failure only if onTestCaseResult confirms it as the final state.
+      if (task?.type === 'test' && task.fails && pack[1]?.state === 'fail') {
+        return []
+      }
 
-        if (task.mode === 'todo' || task.mode === 'skip') {
-          return [pack[0], { state: task.mode }, {}]
-        }
+      if (!pack[1] && (task?.mode === 'todo' || task?.mode === 'skip')) {
+        return [[pack[0], { state: task.mode }, {}]]
+      }
 
-        return [pack[0], pack[1], {}]
-      }),
-    )
+      return [[pack[0], pack[1], {}]]
+    })
+
+    if (updates.length) this.rpc.onTaskUpdate(updates)
   }
 
   onTestRunStart(specifications: ReadonlyArray<TestSpecification>) {
