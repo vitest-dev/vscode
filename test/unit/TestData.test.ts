@@ -1,6 +1,7 @@
 import * as path from 'node:path'
 import * as vscode from 'vscode'
 import { expect } from 'chai'
+import { changedDeclarations } from '../../packages/extension/src/commands/changedDeclarations'
 import {
   TestCase,
   TestFile,
@@ -48,8 +49,22 @@ describe('TestData', () => {
 
     expect(testItem1.parent).to.exist
 
-    return { suite, test1, test2, test3 }
+    return { suite, test1, test2, test3, testItem, testItem1, testItem2, testItem3 }
   }
+
+  it('selects nested declarations on added lines and skips tests without locations', () => {
+    const { testItem, testItem1, testItem2 } = createTestTree('patch', {
+      usesJestTestNamePattern: false,
+    })
+    testItem1.range = new vscode.Range(0, 0, 0, 0)
+    testItem2.range = new vscode.Range(1, 0, 1, 0)
+    const patch = ['@@ -1,2 +1,2 @@', ' same', '-old', '+new'].join('\n')
+    expect(changedDeclarations(testItem, patch).map((item) => item.id)).to.deep.equal([
+      testItem2.id,
+    ])
+    expect(changedDeclarations(testItem, '')).to.deep.equal([])
+    expect(changedDeclarations(testItem, '@@ -1 +0,0 @@\n-old')).to.deep.equal([])
+  })
 
   describe('TestFile', () => {
     it('getTestNamePattern with jest pattern (vitest < 5)', async () => {

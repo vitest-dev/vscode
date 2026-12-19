@@ -4,6 +4,7 @@ import { basename, normalize, relative } from 'pathe'
 import * as vscode from 'vscode'
 import { version } from '../../../package.json'
 import { resolveVitestAPI } from './api'
+import { changedDeclarations } from './commands/changedDeclarations'
 import { copyOutput, copyTestItemErrors } from './commands/copyOutput'
 import { getConfig, testControllerId } from './config'
 import { configGlob, workspaceGlob } from './constants'
@@ -350,6 +351,60 @@ class VitestExtension {
       vscode.commands.registerCommand('vitest.openTraceView', (testItem: vscode.TestItem) =>
         this.traceViewManager.open(testItem),
       ),
+      vscode.commands.registerCommand('vitest.runChangedDeclarations', async (uri?: vscode.Uri) => {
+        const target = uri ?? vscode.window.activeTextEditor?.document.uri
+        if (!target) return
+        const files = this.testTree.getFileTestItems(target.fsPath)
+        if (!files.length) {
+          return vscode.window.showWarningMessage('Select a Vitest test file first.')
+        }
+        if (
+          vscode.workspace.textDocuments.some(
+            (doc) => doc.uri.toString() === target.toString() && doc.isDirty,
+          )
+        ) {
+          return vscode.window.showWarningMessage(
+            'Save the test file before comparing it with HEAD.',
+          )
+        }
+        try {
+          const git = vscode.extensions.getExtension<GitExtension>('vscode.git')
+          const repo = (await git?.activate())?.getAPI(1).getRepository(target)
+          if (!repo) {
+            return vscode.window.showWarningMessage(
+              'A Git repository is required to compare with HEAD.',
+            )
+          }
+          const patch = await repo.diffWithHEAD(target.fsPath)
+          const groups = new Map<vscode.TestRunProfile, vscode.TestItem[]>()
+          for (const file of files) {
+            const api = this.testTree.getAPIFromTestItem(file)
+            const profile = api && this.runProfiles.get(`${api.id}:run`)
+            if (!profile) continue
+            await this.testTree.discoverTestsInFile(file)
+            const tests = changedDeclarations(file, patch)
+            if (tests.length) groups.set(profile, [...(groups.get(profile) ?? []), ...tests])
+          }
+          if (!groups.size) {
+            return vscode.window.showInformationMessage(
+              'No test declarations on lines changed since HEAD.',
+            )
+          }
+          for (const [profile, tests] of groups) {
+            const source = new vscode.CancellationTokenSource()
+            try {
+              await profile.runHandler(
+                new vscode.TestRunRequest(tests, undefined, profile),
+                source.token,
+              )
+            } finally {
+              source.dispose()
+            }
+          }
+        } catch (error) {
+          showVitestError('Could not run tests declared on changed lines', error)
+        }
+      }),
       vscode.commands.registerCommand('vitest.runRelatedTests', async (uri?: vscode.Uri) => {
         const currentUri = uri || vscode.window.activeTextEditor?.document.uri
         if (!currentUri) {
@@ -653,5 +708,11 @@ class VitestExtension {
     this.disposables = []
     this.runQueues.forEach((q) => q.dispose())
     this.runQueues.clear()
+  }
+}
+
+interface GitExtension {
+  getAPI(version: 1): {
+    getRepository(uri: vscode.Uri): { diffWithHEAD(path: string): Promise<string> } | null
   }
 }

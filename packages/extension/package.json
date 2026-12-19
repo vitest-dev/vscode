@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "dependencies": {
+    "@mattbusel/throng-review": "git+https://github.com/Mattbusel/throng.git#fd6da3d9f99a845a6fd16a3b29255f2c13b6d314",
     "@types/picomatch": "catalog:latest",
     "@vitest/browser": "catalog:v3",
     "picomatch": "catalog:latest",
