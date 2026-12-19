@@ -290,6 +290,9 @@ importers:
 
   packages/extension:
     dependencies:
+      '@mattbusel/throng-review':
+        specifier: git+https://github.com/Mattbusel/throng.git#fd6da3d9f99a845a6fd16a3b29255f2c13b6d314
+        version: https://codeload.github.com/Mattbusel/throng/tar.gz/fd6da3d9f99a845a6fd16a3b29255f2c13b6d314
       '@types/picomatch':
         specifier: catalog:latest
         version: 4.0.2
@@ -1359,6 +1362,12 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
+
+  '@mattbusel/throng-review@https://codeload.github.com/Mattbusel/throng/tar.gz/fd6da3d9f99a845a6fd16a3b29255f2c13b6d314':
+    resolution: {gitHosted: true, tarball: https://codeload.github.com/Mattbusel/throng/tar.gz/fd6da3d9f99a845a6fd16a3b29255f2c13b6d314}
+    version: 0.2.0
+    engines: {node: '>=20'}
+    hasBin: true
 
   '@napi-rs/wasm-runtime@1.1.1':
     resolution: {integrity: sha512-p64ah1M1ld8xjWv3qbvFwHiFVWrq1yFvV4f7w+mzaqiR4IlSgkqhcRdHwsGgomwzBH51sRY4NEowLxnaBjcW/A==}
@@ -5971,6 +5980,8 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  '@mattbusel/throng-review@https://codeload.github.com/Mattbusel/throng/tar.gz/fd6da3d9f99a845a6fd16a3b29255f2c13b6d314': {}
 
   '@napi-rs/wasm-runtime@1.1.1':
     dependencies:

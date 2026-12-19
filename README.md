@@ -121,6 +121,12 @@ You can also type the same command in the quick picker while the file is open.
 
 ![Reveal test in explorer](./img/reveal-in-picker.png 'Reveal test in explorer')
 
+### Run Tests Declared on Changed Lines
+
+Save a tracked test file, then choose **Vitest: Run Tests Declared on Changed Lines** from the Command Palette or the file's context menu. The command compares the saved file with Git HEAD through VS Code's built-in Git extension and runs only tests whose declaration starts on an added or replaced line. It includes both staged and unstaged edits.
+
+Use the normal file run for changes confined to a test body, shared setup, or a suite heading. Tests without a reported source location are skipped.
+
 ### Run Related Tests
 
 You can run all tests that import the current file by using the "Run Related Tests" command. Its triggers are visible in the same places as "Reveal in Test Explorer".
