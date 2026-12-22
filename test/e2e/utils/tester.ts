@@ -1,6 +1,7 @@
 import { basename } from 'node:path'
 import fs, { readFileSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { afterEach, vi } from 'vitest'
 
 export class VSCodeTester {
@@ -62,9 +63,14 @@ class TesterTree {
         .locator(`[aria-label*="${segment} ("][aria-level="${i + 1}"]`)
         // test already run
         .or(this.page.locator(`[aria-label="${segment}"][aria-level="${i + 1}"]`))
-      const state = await locator.getAttribute('aria-expanded')
-      if (state === 'true') continue
-      await locator.click({ force: true })
+      // VS Code can ignore a click on an item that was just rendered,
+      // so click again if the item is still collapsed
+      await expect(async () => {
+        const state = await locator.getAttribute('aria-expanded')
+        if (state === 'true') return
+        await locator.click({ force: true })
+        await expect(locator).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 })
+      }).toPass({ timeout: 30_000 })
     }
   }
 }
