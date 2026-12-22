@@ -52,6 +52,10 @@ export class TestRunner extends vscode.Disposable {
   // The request tied to the testRun
   protected testRunRequest: vscode.TestRunRequest | undefined
   private cancelledRun: vscode.TestRun | undefined
+  private cancelTimer: NodeJS.Timeout | undefined
+  // "true" until the process confirms that the tests finished,
+  // the test run can end sooner if it is cancelled
+  private isRunning = false
 
   protected disposables: vscode.Disposable[] = []
 
@@ -67,6 +71,7 @@ export class TestRunner extends vscode.Disposable {
   ) {
     super(() => {
       log.verbose?.('Disposing test runner')
+      this.clearCancelTimer()
       this.endTestRun()
       this.disposables.forEach((d) => d.dispose())
       this.disposables = []
@@ -246,20 +251,58 @@ export class TestRunner extends vscode.Disposable {
 
   private triggerCancel(request?: vscode.TestRunRequest) {
     const timeout = getConfig(this.api.workspaceFolder).forceCancelTimeout
-    const timeoutId = setTimeout(() => {
-      this.api.cancelRun()
-      log.error(`Triggering a force cancel timeout (${timeout}ms).`)
-    }, timeout)
+    this.clearCancelTimer()
+    this.cancelTimer = setTimeout(() => this.forceCancel(timeout), timeout)
 
-    this.api.cancelRun().then(() => {
-      clearTimeout(timeoutId)
+    this.cancelRun().then(() => {
+      // Vitest ignores the cancellation if it is still starting the run, and there is
+      // no way to tell that from the response, so keep the timer until the tests finish
+      if (!this.isRunning) this.clearCancelTimer()
       this.endTestRun()
     })
 
     log.verbose?.('Test run was cancelled manually for', labelTestItems(request?.include))
   }
 
+  private forceCancel(timeout: number) {
+    log.error(`Triggering a force cancel timeout (${timeout}ms).`)
+    // the second cancellation terminates the test workers
+    this.cancelRun()
+
+    if (!this.isRunning || !this.handle.kill) return
+    this.cancelTimer = setTimeout(() => {
+      log.error('The tests are still running after the force cancel, killing the Vitest process.')
+      // end the run first, otherwise the closed process is reported as an error
+      this.endTestRun()
+      this.handle.kill?.()
+    }, timeout)
+  }
+
+  private async cancelRun() {
+    try {
+      await this.api.cancelRun()
+    } catch (err) {
+      // the process can be closed before it responds
+      log.verbose?.('Failed to cancel the test run', String(err))
+    }
+  }
+
+  private clearCancelTimer() {
+    clearTimeout(this.cancelTimer)
+    this.cancelTimer = undefined
+  }
+
   public async runTests(request: vscode.TestRunRequest) {
+    this.isRunning = true
+    try {
+      await this.startTests(request)
+    } finally {
+      this.isRunning = false
+      this.clearCancelTimer()
+    }
+  }
+
+  private async startTests(request: vscode.TestRunRequest) {
     const tests = request.include || []
     const files = getTestFiles(tests)
 

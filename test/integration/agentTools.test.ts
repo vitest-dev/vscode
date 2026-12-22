@@ -79,23 +79,45 @@ describe('agent tools', () => {
       expect(Date.now() - start).to.be.lessThan(20_000)
     })
 
-    it('stops when the request is cancelled', async function () {
-      // Vitest 3 always waits for the current test to finish
-      if (isLegacy) this.skip()
+    for (const delay of [200, 500, 1500]) {
+      it(`stops when the request is cancelled after ${delay}ms`, async () => {
+        const source = new vscode.CancellationTokenSource()
+        // the sample test takes 30 seconds
+        const files = [file('test/slow.test.ts')]
+        const start = Date.now()
+        const running = getError(invoke('vitest_runRelatedTests', { files }, source.token))
+        const queued = getError(invoke('vitest_runRelatedTests', { files }, source.token))
+        setTimeout(() => source.cancel(), delay)
+        await Promise.all([running, queued])
 
-      const source = new vscode.CancellationTokenSource()
-      // the sample test takes 30 seconds
-      const files = [file('test/slow.test.ts')]
-      const start = Date.now()
-      const running = getError(invoke('vitest_runRelatedTests', { files }, source.token))
-      const queued = getError(invoke('vitest_runRelatedTests', { files }, source.token))
-      setTimeout(() => source.cancel(), 500)
-      await Promise.all([running, queued])
+        // the queue is not blocked by the cancelled runs
+        const output = await invoke('vitest_runRelatedTests', { files: [file('src/math.ts')] })
+        expect(output).to.include('1 passed')
+        expect(Date.now() - start).to.be.lessThan(20_000)
+      })
+    }
 
-      // the queue is not blocked by the cancelled runs
-      const output = await invoke('vitest_runRelatedTests', { files: [file('src/math.ts')] })
-      expect(output).to.include('1 passed')
-      expect(Date.now() - start).to.be.lessThan(20_000)
+    it('stops when Vitest ignores the cancellation', async () => {
+      const config = vscode.workspace.getConfiguration('vitest')
+      const target = vscode.ConfigurationTarget.Global
+      // Vitest forgets about the cancellation if it is requested before the tests start
+      await config.update('nodeEnv', { VITEST_E2E_SLOW_START: 'true' }, target)
+      try {
+        const source = new vscode.CancellationTokenSource()
+        const start = Date.now()
+        const running = getError(
+          invoke('vitest_runRelatedTests', { files: [file('test/slow.test.ts')] }, source.token),
+        )
+        setTimeout(() => source.cancel(), 4_000)
+        await running
+        await config.update('nodeEnv', undefined, target)
+
+        const output = await invoke('vitest_runRelatedTests', { files: [file('src/math.ts')] })
+        expect(output).to.include('1 passed')
+        expect(Date.now() - start).to.be.lessThan(14_000)
+      } finally {
+        await config.update('nodeEnv', undefined, target)
+      }
     })
 
     it('reports why Vitest failed to start', async () => {
