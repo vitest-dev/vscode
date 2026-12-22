@@ -119,6 +119,8 @@ export class TestCase extends BaseTestData {
     parent: vscode.TestItem,
     public readonly file: TestFile,
     public readonly dynamic: boolean,
+    // the test is marked with `test.fails`
+    public readonly fails: boolean,
   ) {
     super(item, parent)
     this.name = new TaskName(this, dynamic)
@@ -129,8 +131,9 @@ export class TestCase extends BaseTestData {
     parent: vscode.TestItem,
     file: TestFile,
     dynamic: boolean,
+    fails = false,
   ) {
-    return addTestData(item, new TestCase(item, parent, file, dynamic))
+    return addTestData(item, new TestCase(item, parent, file, dynamic, fails))
   }
 
   setErrors(errors: TestError[] | undefined) {
