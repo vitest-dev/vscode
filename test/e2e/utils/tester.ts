@@ -45,7 +45,8 @@ class TesterTree {
     const label = project ? `${name} [${project}]` : name
     return new TesterTestItem(
       name,
-      this.page.locator(`[aria-label*="${label} ("]`),
+      // VS Code can attach failed tests to the chat with a similar label
+      this.page.locator(`[role="treeitem"][aria-label*="${label} ("]`),
       this.page,
       project,
       this.logPath,
@@ -129,7 +130,8 @@ export class TesterTestItem {
   }
 
   async navigate() {
-    await this.locator.click({ force: true })
+    // click on the label, the center can be covered by the action buttons
+    await this.locator.click({ force: true, position: { x: 50, y: 10 } })
     await this.locator.press('Alt+Enter')
     // await this.locator.getByLabel(/Go to Test/).click()
     // wait until the page is navigated
