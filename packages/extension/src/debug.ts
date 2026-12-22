@@ -7,7 +7,7 @@ import type { TestTree } from './testTree'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import * as vscode from 'vscode'
-import { createBoundServer } from './net'
+import { createBoundServer, loopbackHost } from './net'
 import { WebSocketServer } from 'ws'
 import { VitestProcessAPI } from './apiProcess'
 import { getConfig } from './config'
@@ -36,7 +36,7 @@ export async function debugTests(
   const server = await createBoundServer()
   const { port } = server.address() as AddressInfo
   const wss = new WebSocketServer({ server })
-  const wsAddress = `ws://localhost:${port}`
+  const wsAddress = `ws://${loopbackHost}:${port}`
 
   const config = getConfig(pkg.folder)
   const deferredPromise = Promise.withResolvers<void>()

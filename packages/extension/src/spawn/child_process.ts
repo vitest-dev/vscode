@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { WebSocketServer } from 'ws'
 import type { AddressInfo } from 'node:net'
-import { createBoundServer } from '../net'
+import { createBoundServer, loopbackHost } from '../net'
 import { getConfig } from '../config'
 import { workerPath } from '../constants'
 import { createErrorLogger, log } from '../log'
@@ -48,7 +48,7 @@ export async function createVitestProcess(pkg: VitestPackage, options?: ProcessS
   const server = await createBoundServer()
   const { port } = server.address() as AddressInfo
   const wss = new WebSocketServer({ server })
-  const wsAddress = `ws://localhost:${port}`
+  const wsAddress = `ws://${loopbackHost}:${port}`
   const vitest = spawn(executable, [...execArgv, executablePath], {
     env: {
       ...process.env,

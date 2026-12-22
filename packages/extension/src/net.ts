@@ -1,6 +1,8 @@
 import type { Server } from 'node:http'
 import { createServer } from 'node:http'
 
+export const loopbackHost = '127.0.0.1'
+
 /**
  * Creates an HTTP server bound to an OS-assigned port by listening on port 0.
  *
@@ -20,7 +22,7 @@ export function createBoundServer(): Promise<Server> {
       reject(err)
     }
     server.once('error', onError)
-    server.listen(0, () => {
+    server.listen(0, loopbackHost, () => {
       server.off('error', onError)
       resolve(server)
     })

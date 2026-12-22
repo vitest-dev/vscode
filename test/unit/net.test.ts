@@ -1,6 +1,6 @@
 import net from 'node:net'
 import { expect } from 'chai'
-import { createBoundServer } from '../../packages/extension/src/net'
+import { createBoundServer, loopbackHost } from '../../packages/extension/src/net'
 import type { AddressInfo } from 'node:net'
 
 function closeServer(server: import('node:http').Server): Promise<void> {
@@ -44,5 +44,16 @@ it('two concurrent createBoundServer calls receive different ports', async () =>
     expect(p1).to.not.equal(p2)
   } finally {
     await Promise.all([closeServer(s1), closeServer(s2)])
+  }
+})
+
+it('createBoundServer listens on the IPv4 loopback address', async () => {
+  const server = await createBoundServer()
+  try {
+    const addr = server.address() as AddressInfo
+    expect(addr.address).to.equal(loopbackHost)
+    expect(addr.family).to.equal('IPv4')
+  } finally {
+    await closeServer(server)
   }
 })

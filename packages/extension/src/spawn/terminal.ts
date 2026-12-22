@@ -6,7 +6,7 @@ import type { ExtensionWorkerProcess } from './types'
 import type { ProcessSpawnOptions, WsConnectionMetadata } from './ws'
 import { pathToFileURL } from 'node:url'
 import * as vscode from 'vscode'
-import { createBoundServer } from '../net'
+import { createBoundServer, loopbackHost } from '../net'
 import { WebSocketServer } from 'ws'
 import { getConfig } from '../config'
 import { workerPath } from '../constants'
@@ -24,7 +24,7 @@ export async function createVitestTerminalProcess(
   const server = await createBoundServer()
   const { port } = server.address() as AddressInfo
   const wss = new WebSocketServer({ server })
-  const wsAddress = `ws://localhost:${port}`
+  const wsAddress = `ws://${loopbackHost}:${port}`
   const config = getConfig(pkg.folder)
   const env = config.env || {}
   const terminal = vscode.window.createTerminal({
