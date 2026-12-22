@@ -1,7 +1,8 @@
 import type { BirpcReturn } from 'birpc'
-import type { RunnerTaskResultPack, RunnerTestFile, UserConsoleLog } from 'vitest'
+import type { ParsedStack, RunnerTaskResultPack, RunnerTestFile, UserConsoleLog } from 'vitest'
 
 export { WorkerWSEventEmitter } from './emitter'
+export { serializeUnhandledError } from './errors'
 export { createWorkerRPC } from './rpc'
 export {
   assert,
@@ -40,6 +41,17 @@ export interface ExtensionUserConsoleLog extends UserConsoleLog {
     line: number // 0-based line number
     column: number
   }
+}
+
+export interface ExtensionUnhandledError {
+  name: string
+  message: string
+  stack?: string
+  stacks?: ParsedStack[]
+  cause?: ExtensionUnhandledError
+  // the file and the test that were running when the error was thrown
+  testPath?: string
+  testName?: string
 }
 
 export interface ExtensionEnvironment {
@@ -90,6 +102,7 @@ export interface ExtensionWorkerEvents {
     unhandledError: string,
     collecting?: boolean,
     coverage?: unknown,
+    unhandledErrors?: ExtensionUnhandledError[],
   ) => void
   onCollected: (file: RunnerTestFile, collecting?: boolean) => void
   onTestRunStart: (files: string[]) => void
@@ -156,7 +169,7 @@ export interface WorkerInitMetadata {
   }
   finalCoverageFileName: string
   projectFilter?: string[]
-  related?: string
+  related?: string[]
 }
 
 export interface WorkerRunnerDebugOptions {

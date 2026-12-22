@@ -1,5 +1,5 @@
-import type { ParsedStack, RunnerTask, RunnerTaskResult, TestError } from 'vitest'
-import type { ExtensionTestSpecification } from 'vitest-vscode-shared'
+import type { ParsedStack, RunnerTask, RunnerTaskResult, RunnerTestFile, TestError } from 'vitest'
+import type { ExtensionTestSpecification, ExtensionUnhandledError } from 'vitest-vscode-shared'
 import type { RunHandle, VitestProcessAPI } from './apiProcess'
 import type { ExtensionDiagnostic } from './diagnostic'
 import type { ImportsBreakdownProvider } from './importsBreakdownProvider'
@@ -27,10 +27,18 @@ function getTasks(task: RunnerTask): RunnerTask[] {
   return [task, ...task.tasks.flatMap(getTasks)]
 }
 
+export interface TestRunObserver {
+  onFinished?: (files: RunnerTestFile[], unhandledErrors: ExtensionUnhandledError[]) => void
+  onError?: (error: Error) => void
+  /** Called after the tests finished, but before the process is closed. */
+  beforeDispose?: (api: VitestProcessAPI) => Promise<void>
+}
+
 export class TestRunner extends vscode.Disposable {
   protected testRun: vscode.TestRun | undefined
   // The request tied to the testRun
   protected testRunRequest: vscode.TestRunRequest | undefined
+  private cancelledRun: vscode.TestRun | undefined
 
   protected disposables: vscode.Disposable[] = []
 
@@ -42,6 +50,7 @@ export class TestRunner extends vscode.Disposable {
     protected readonly diagnostic: ExtensionDiagnostic | undefined,
     protected readonly importsBreakdown: ImportsBreakdownProvider,
     protected readonly traceViewManager?: TraceViewManager,
+    observer?: TestRunObserver,
   ) {
     super(() => {
       log.verbose?.('Disposing test runner')
@@ -111,29 +120,37 @@ export class TestRunner extends vscode.Disposable {
       })
     })
 
-    handle.handlers.onTestRunEnd(async (files, unhandledError, collecting, coverage) => {
-      const htmlReportPath = this.api.config.htmlReportPath
-      if (!collecting && htmlReportPath) {
-        await this.traceViewManager?.update(this.api.id, htmlReportPath, files, this.tree)
-      }
-      const testRun = this.testRun
+    handle.handlers.onTestRunEnd(
+      async (files, unhandledError, collecting, coverage, errors = []) => {
+        if (!collecting) {
+          // report before the first "await", the run can be disposed while we wait
+          this.reportUnhandledErrors(files, errors)
+          observer?.onFinished?.(files, errors)
+        }
 
-      if (!testRun) {
-        if (unhandledError) log.error(unhandledError)
-        this.endTestRun()
-        return
-      }
+        const htmlReportPath = this.api.config.htmlReportPath
+        if (!collecting && htmlReportPath) {
+          await this.traceViewManager?.update(this.api.id, htmlReportPath, files, this.tree)
+        }
+        const testRun = this.testRun
 
-      if (coverage) {
-        await this.reportCoverage(coverage).catch((err) => {
-          showVitestError(`Failed to report coverage. ${err.message}`, err)
-        })
-      }
+        if (!testRun) {
+          if (unhandledError) log.error(unhandledError)
+          this.endTestRun()
+          return
+        }
 
-      if (unhandledError) testRun.appendOutput(formatTestOutput(unhandledError))
+        if (coverage) {
+          await this.reportCoverage(coverage).catch((err) => {
+            showVitestError(`Failed to report coverage. ${err.message}`, err)
+          })
+        }
 
-      if (!collecting) this.endTestRun()
-    })
+        if (unhandledError) testRun.appendOutput(formatTestOutput(unhandledError))
+
+        if (!collecting) this.endTestRun()
+      },
+    )
 
     handle.handlers.onConsoleLog((consoleLog) => {
       const testRun = this.testRun
@@ -175,6 +192,45 @@ export class TestRunner extends vscode.Disposable {
     this.testRunRequest = undefined
   }
 
+  private reportUnhandledErrors(files: RunnerTestFile[], errors: ExtensionUnhandledError[]) {
+    const testRun = this.testRun
+    if (!testRun || !errors.length) return
+
+    const messages = new Map<vscode.TestItem, vscode.TestMessage[]>()
+    for (const error of errors) {
+      // the error might happen outside of any test file, but it still fails the run
+      const file = files.find((f) => f.filepath === error.testPath) ?? files[0]
+      const item = (file && this.tree.getTestItemByTask(file)) ?? this.testRunRequest?.include?.[0]
+      if (!item) {
+        testRun.appendOutput(formatTestOutput(`${unhandledErrorMessage(error)}\n`))
+        continue
+      }
+      const message = testMessageForTestError(item, error as TestError)
+      message.message = unhandledErrorMessage(error)
+      messages.set(item, [...(messages.get(item) || []), message])
+    }
+    messages.forEach((itemMessages, item) => {
+      if (item.uri) this.diagnostic?.addDiagnostic(item.uri, itemMessages)
+      testRun.errored(item, itemMessages)
+    })
+  }
+
+  /** Reports an error that prevented the current run from finishing. */
+  public fail(error: Error) {
+    if (!this.testRun) return
+    markRunAsErrored(
+      this.testRun,
+      getRequestedItems(this.controller, this.api.tag, this.testRunRequest),
+      error,
+    )
+  }
+
+  public cancel() {
+    if (!this.testRun || this.cancelledRun === this.testRun) return
+    this.cancelledRun = this.testRun
+    this.triggerCancel(this.testRunRequest)
+  }
+
   private triggerCancel(request?: vscode.TestRunRequest) {
     const timeout = getConfig(this.api.workspaceFolder).forceCancelTimeout
     const timeoutId = setTimeout(() => {
@@ -209,7 +265,9 @@ export class TestRunner extends vscode.Disposable {
       }
       test.children.forEach(enqueue)
     }
-    testItems.forEach((test) => enqueue(test))
+    // it's not known which tests are related until Vitest starts running them
+    const related = getRelatedFiles(request)
+    if (!related) testItems.forEach((test) => enqueue(test))
 
     const runTests = (files?: ExtensionTestSpecification[] | string[], testNamePatern?: string) =>
       'updateSnapshots' in request
@@ -218,7 +276,11 @@ export class TestRunner extends vscode.Disposable {
 
     if (!tests.length) {
       const root = this.api.workspaceFolder.uri.fsPath
-      log.info(`Running all tests in ${basename(root)}`)
+      log.info(
+        related
+          ? `Running tests related to ${related.map((f) => this.relative(f)).join(', ')}`
+          : `Running all tests in ${basename(root)}`,
+      )
       await runTests()
     } else {
       const testNamePatern = formatTestPattern(tests)
@@ -255,7 +317,7 @@ export class TestRunner extends vscode.Disposable {
     const run = (this.testRun = this.controller.createTestRun(request, name))
 
     run.token.onCancellationRequested(() => {
-      this.triggerCancel(this.testRunRequest)
+      if (this.testRun === run) this.cancel()
     })
 
     return run
@@ -508,6 +570,43 @@ export class ContinuousTestRunner extends TestRunner {
       true,
     )
   }
+}
+
+export function getRelatedFiles(request: vscode.TestRunRequest): string[] | undefined {
+  return 'related' in request ? (request.related as string[]) : undefined
+}
+
+export function getRequestedItems(
+  controller: vscode.TestController,
+  tag: vscode.TestTag,
+  request: vscode.TestRunRequest | undefined,
+): readonly vscode.TestItem[] {
+  if (request?.include) return request.include
+  return Array.from(controller.items, ([, item]) => item).filter((item) => item.tags.includes(tag))
+}
+
+/**
+ * Attaches the error to the requested tests. Without this the run just looks empty:
+ * the user has to open the output, and tools that read test results never see the reason.
+ */
+export function markRunAsErrored(
+  run: vscode.TestRun,
+  items: readonly vscode.TestItem[],
+  error: Error,
+) {
+  const message = stripVTControlCharacters(error.message)
+  run.appendOutput(formatTestOutput(`${message}\n`))
+  items.forEach((item, index) => {
+    // the error is the same for every item, don't repeat a possibly long stack trace
+    const text =
+      index === 0 ? message : `The tests did not run, see the error in "${items[0].label}".`
+    run.errored(item, new vscode.TestMessage(text))
+  })
+}
+
+function unhandledErrorMessage(error: ExtensionUnhandledError) {
+  const origin = error.testName ? ` (the last running test was "${error.testName}")` : ''
+  return `Unhandled error${origin}: ${getErrorMessage(error as TestError)}`
 }
 
 function setTestErrors(test: vscode.TestItem, errors: TestError[] | undefined) {

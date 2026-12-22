@@ -1,8 +1,10 @@
 import type { VitestAPI } from './api'
+import type { AgentRunner } from './agent/tools'
 import type { VitestProcessAPI } from './apiProcess'
 import { basename, normalize, relative } from 'pathe'
 import * as vscode from 'vscode'
 import { version } from '../../../package.json'
+import { registerAgentTools } from './agent/tools'
 import { resolveVitestAPI } from './api'
 import { copyOutput, copyTestItemErrors } from './commands/copyOutput'
 import { getConfig, testControllerId } from './config'
@@ -170,6 +172,12 @@ class VitestExtension {
       this.testController.items.delete(this.loadingTestItem.id)
     }
 
+    vscode.commands.executeCommand(
+      'setContext',
+      'vitest.agentToolsAvailable',
+      this.getAgentRunners().length > 0,
+    )
+
     this.api.processes.forEach((process) => {
       const config = getConfig(process.workspaceFolder)
       if (config.watchOnStartup) {
@@ -299,6 +307,15 @@ class VitestExtension {
     this.runProfiles.set(coverageQueueId, coverageProfile)
   }
 
+  private getAgentRunners(): AgentRunner[] {
+    return (this.api?.processes || []).flatMap((api) => {
+      // disabled configs don't have a queue
+      const queue = this.runQueues.get(`${api.id}:run`)
+      const profile = this.runProfiles.get(`${api.id}:run`)
+      return queue && profile ? { api, queue, profile } : []
+    })
+  }
+
   private async resolveTestFile(item?: vscode.TestItem) {
     if (!item) return
     try {
@@ -331,6 +348,13 @@ class VitestExtension {
     const snapshotEntryTool = new SnapshotEntryTool()
 
     this.disposables = [
+      ...registerAgentTools({
+        tree: this.testTree,
+        ready: async () => {
+          await this._defineTestProfilePromise
+        },
+        getRunners: () => this.getAgentRunners(),
+      }),
       vscode.workspace.onDidChangeConfiguration((event) => {
         const configName = reloadConfigNames.find((x) => event.affectsConfiguration(x))
         if (configName) {
@@ -370,7 +394,7 @@ class VitestExtension {
 
           const request = new vscode.TestRunRequest(undefined, undefined, runProfile, false, false)
           const tokenSource = new vscode.CancellationTokenSource()
-          Object.assign(request, { related: fsPath })
+          Object.assign(request, { related: [fsPath] })
           log.info(
             '[COMMAND] Running tests that import',
             relative(process.workspaceFolder.uri.fsPath, fsPath),

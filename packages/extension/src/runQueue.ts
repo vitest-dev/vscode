@@ -6,7 +6,14 @@ import type { TestTree } from './testTree'
 import type { TraceViewManager } from './traceView'
 import { VitestProcessAPI } from './apiProcess'
 import { log } from './log'
-import { ContinuousTestRunner, TestRunner } from './runner'
+import type { TestRunObserver } from './runner'
+import {
+  ContinuousTestRunner,
+  getRelatedFiles,
+  getRequestedItems,
+  markRunAsErrored,
+  TestRunner,
+} from './runner'
 import { getTestData, TestFile, TestFolder } from './testTreeData'
 import { showVitestError } from './utils'
 
@@ -55,53 +62,110 @@ export class RunQueue {
     request: vscode.TestRunRequest,
     token: vscode.CancellationToken,
     coverage: boolean,
+    observer?: TestRunObserver,
   ) {
     if (request.continuous) return this.startContinuousRun(request, token, coverage)
+    if (token.isCancellationRequested) return
 
     if (!this.currentRun) {
-      return this.executeRun(request, coverage)
+      return this.executeRun(request, token, coverage, observer)
     }
 
     log.verbose?.('Queueing a new test run to execute when the current one is finished.')
     return new Promise<void>((resolve) => {
-      this.pendingQueue.push({
-        runTests: () => this.executeRun(request, coverage),
-        resolveWithoutRunning: resolve,
+      const pendingRun = {
+        runTests: () => {
+          cancellation.dispose()
+          return this.executeRun(request, token, coverage, observer)
+        },
+        resolveWithoutRunning: () => {
+          cancellation.dispose()
+          resolve()
+        },
+      }
+      const cancellation = token.onCancellationRequested(() => {
+        const index = this.pendingQueue.indexOf(pendingRun)
+        if (index === -1) return
+        log.verbose?.('The queued test run was cancelled before it started.')
+        this.pendingQueue.splice(index, 1)
+        pendingRun.resolveWithoutRunning()
       })
+      this.pendingQueue.push(pendingRun)
     })
   }
 
-  private async executeRun(request: vscode.TestRunRequest, coverage: boolean) {
-    this.currentRun = (async () => {
-      // Each "run" click creates a new process to run tests
-      // We don't reuse the established process because it's harder to track
-      const api = new VitestProcessAPI(this.api.config)
-      // TODO: pass down profile instead of creating a new one, same for coverage/runner - or just disable coverage continuous?
-      const handle = await api.spawnForRun({
-        coverage,
-        // performance optimization to avoid creating unused projects
-        projects: getProjectsFromRequest(request),
-        related: 'related' in request ? (request.related as string) : undefined,
-      })
-      const runner = this.createRunner(handle, api)
-      try {
-        await runner.runTests(request)
-      } finally {
-        runner.dispose()
-        await handle.dispose()
-      }
-    })()
+  private async executeRun(
+    request: vscode.TestRunRequest,
+    token: vscode.CancellationToken,
+    coverage: boolean,
+    observer?: TestRunObserver,
+  ) {
+    this.currentRun = this.spawnAndRun(request, token, coverage, observer)
 
     try {
       await this.currentRun
     } catch (err: any) {
-      if (!err.message?.startsWith('[birpc] rpc is closed')) {
-        showVitestError('Failed to run tests', err)
+      if (!token.isCancellationRequested) {
+        if (!isRpcClosedError(err)) showVitestError('Failed to run tests', err)
+        observer?.onError?.(toRunError(err))
       }
     } finally {
       this.currentRun = undefined
       this.drainQueue()
     }
+  }
+
+  private async spawnAndRun(
+    request: vscode.TestRunRequest,
+    token: vscode.CancellationToken,
+    coverage: boolean,
+    observer?: TestRunObserver,
+  ) {
+    // Each "run" click creates a new process to run tests
+    // We don't reuse the established process because it's harder to track
+    const api = new VitestProcessAPI(this.api.config)
+    // TODO: pass down profile instead of creating a new one, same for coverage/runner - or just disable coverage continuous?
+    let handle: RunHandle
+    try {
+      handle = await api.spawnForRun({
+        coverage,
+        // performance optimization to avoid creating unused projects
+        projects: getProjectsFromRequest(request),
+        related: getRelatedFiles(request),
+      })
+    } catch (err: any) {
+      if (!token.isCancellationRequested) this.reportStartupError(request, toRunError(err))
+      throw err
+    }
+
+    if (token.isCancellationRequested) {
+      log.verbose?.('The test run was cancelled while the process was starting.')
+      await handle.dispose()
+      return
+    }
+
+    const runner = this.createRunner(handle, api, observer)
+    // the test run has its own token, but it is not connected to this one
+    // if the run was not started by VS Code (by a command, for example)
+    const cancellation = token.onCancellationRequested(() => runner.cancel())
+    try {
+      await runner.runTests(request)
+      if (!token.isCancellationRequested) await observer?.beforeDispose?.(api)
+    } catch (err: any) {
+      if (!token.isCancellationRequested) runner.fail(toRunError(err))
+      throw err
+    } finally {
+      cancellation.dispose()
+      runner.dispose()
+      await handle.dispose()
+    }
+  }
+
+  // the process never started, so there is no runner that could create a test run
+  private reportStartupError(request: vscode.TestRunRequest, error: Error) {
+    const run = this.controller.createTestRun(request)
+    markRunAsErrored(run, getRequestedItems(this.controller, this.api.tag, request), error)
+    run.end()
   }
 
   private drainQueue() {
@@ -199,15 +263,16 @@ export class RunQueue {
     return this.continuousPromise
   }
 
-  private createRunner(handle: RunHandle, api?: VitestProcessAPI) {
+  private createRunner(handle: RunHandle, api: VitestProcessAPI, observer?: TestRunObserver) {
     return new TestRunner(
       handle,
       this.controller,
       this.tree,
-      api || this.api,
+      api,
       this.diagnostic,
       this.importsBreakdown,
       this.traceViewManager,
+      observer,
     )
   }
 
@@ -231,6 +296,17 @@ export class RunQueue {
     this.pendingQueue.length = 0
     this.api.cancelRun()
   }
+}
+
+function isRpcClosedError(error: any) {
+  return !!error?.message?.startsWith('[birpc] rpc is closed')
+}
+
+function toRunError(error: any): Error {
+  if (isRpcClosedError(error)) {
+    return new Error('The Vitest process exited before the tests finished.')
+  }
+  return error instanceof Error ? error : new Error(String(error))
 }
 
 interface ContinuousHandle {

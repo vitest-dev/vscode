@@ -79,6 +79,7 @@ export async function initVitest(
     reporter: undefined,
     ui: false,
     includeTaskLocation: true,
+    related: meta.related,
     poolOptions:
       meta.pnpApi && meta.pnpLoader
         ? {

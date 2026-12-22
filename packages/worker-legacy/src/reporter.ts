@@ -21,6 +21,7 @@ import { Console } from 'node:console'
 import { nextTick } from 'node:process'
 import { Writable } from 'node:stream'
 import { parseErrorStacktrace } from '@vitest/utils/source-map'
+import { serializeUnhandledError } from 'vitest-vscode-shared'
 import { ExtensionWorker } from './worker'
 
 interface VSCodeReporterOptions {
@@ -277,14 +278,18 @@ export class VSCodeReporter implements Reporter {
       await Promise.all([...this.logPromises])
     }
 
-    nextTick(() => {
-      this.rpc.onTestRunEnd(
-        files || [],
-        output,
-        collecting,
-        coverage ? coverage.toJSON() : undefined,
-      )
-    })
+    // Vitest awaits this hook, so the event has to be sent before it resolves.
+    // Otherwise the extension closes the test run before it receives the results
+    await new Promise<void>((resolve) => nextTick(resolve))
+    this.rpc.onTestRunEnd(
+      files || [],
+      output,
+      collecting,
+      coverage ? coverage.toJSON() : undefined,
+      this.vitest.config.dangerouslyIgnoreUnhandledErrors
+        ? []
+        : errors.map((error) => serializeUnhandledError(error, (err) => parseErrorStacktrace(err))),
+    )
   }
 
   onCollected(files?: RunnerTestFile[]) {

@@ -16,6 +16,7 @@ import type {
   Vitest as VitestCore,
 } from 'vitest/node'
 import { parseErrorStacktrace } from '@vitest/utils/source-map'
+import { serializeUnhandledError } from 'vitest-vscode-shared'
 import { ExtensionWorker } from './worker'
 
 export class VSCodeReporter implements Reporter {
@@ -175,7 +176,10 @@ export class VSCodeReporter implements Reporter {
     this.coverageData = (coverage as any).toJSON()
   }
 
-  async onTestRunEnd(testModules: ReadonlyArray<TestModule>) {
+  async onTestRunEnd(
+    testModules: ReadonlyArray<TestModule>,
+    unhandledErrors: ReadonlyArray<unknown> = [],
+  ) {
     const files = testModules.map((m) => getEntityJSONTask(m))
 
     // Make sure we rendered everything before ending the test run
@@ -189,7 +193,18 @@ export class VSCodeReporter implements Reporter {
 
     // as any because Vitest types are different between v3 and v4,
     // and shared packages uses the lowest Vitest version
-    this.rpc.onTestRunEnd(files as any, '', false, coverage)
+    // the text output is already printed by the user's reporter
+    this.rpc.onTestRunEnd(
+      files as any,
+      '',
+      false,
+      coverage,
+      this.vitest.config.dangerouslyIgnoreUnhandledErrors
+        ? []
+        : unhandledErrors.map((error) =>
+            serializeUnhandledError(error, (err) => parseErrorStacktrace(err)),
+          ),
+    )
   }
 
   onTestModuleCollected(testModule: TestModule) {

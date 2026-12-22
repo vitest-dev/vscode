@@ -247,6 +247,109 @@
         }
       ]
     },
+    "languageModelTools": [
+      {
+        "name": "vitest_runRelatedTests",
+        "displayName": "Run Related Vitest Tests",
+        "toolReferenceName": "vitestRelated",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(beaker)",
+        "tags": [
+          "vitest"
+        ],
+        "userDescription": "Run the Vitest tests that import the given source files",
+        "modelDescription": "Runs only the Vitest tests that directly or transitively import the given source files, and returns the counts, failures and unhandled errors. Use it after editing source files, when you don't know which tests cover them. To run specific test files or tests by name, use the built-in test tool instead. Files loaded with a dynamic import that is not statically analyzable are not detected.",
+        "when": "vitest.agentToolsAvailable",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "description": "Absolute paths of the changed source files."
+            }
+          },
+          "required": [
+            "files"
+          ]
+        }
+      },
+      {
+        "name": "vitest_updateSnapshots",
+        "displayName": "Update Vitest Snapshots",
+        "toolReferenceName": "vitestUpdateSnapshots",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(beaker)",
+        "tags": [
+          "vitest"
+        ],
+        "userDescription": "Update the snapshots of the given Vitest tests",
+        "modelDescription": "Runs the given Vitest tests and overwrites their file and inline snapshots with the current output. Use it only when a snapshot failed because of an intended change in behavior: read the failure first, and never use it just to make a failing test pass. Prefer passing testNames to keep the update small, and review the resulting diff.",
+        "when": "vitest.agentToolsAvailable",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "description": "Absolute paths of the test files."
+            },
+            "testNames": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Exact names of tests or suites, or full names joined with \" > \". If omitted, snapshots of every test in the files are updated."
+            }
+          },
+          "required": [
+            "files"
+          ]
+        }
+      },
+      {
+        "name": "vitest_inspectModule",
+        "displayName": "Inspect Vitest Module",
+        "toolReferenceName": "vitestInspectModule",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(beaker)",
+        "tags": [
+          "vitest"
+        ],
+        "userDescription": "See import timings and transformed code of a module in Vitest",
+        "modelDescription": "Runs tests that import a module and returns how Vitest processed it: how long each of its imports took, which imports were externalized, where they resolved to, and optionally the transformed code that was executed. Use it to find out why a test file is slow to start, or why a mock, an alias or a plugin transform does not work. Do not use it just to run tests.",
+        "when": "vitest.agentToolsAvailable",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "Absolute path of the source or test file to inspect."
+            },
+            "testFiles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Absolute paths of the test files to run. If omitted, runs the file itself if it is a test file, or every test that imports it. Provide a single test file to make it faster."
+            },
+            "includeCode": {
+              "type": "boolean",
+              "description": "Return the transformed code. It can be long, so enable it only to debug mocks, aliases or transforms."
+            }
+          },
+          "required": [
+            "file"
+          ]
+        }
+      }
+    ],
     "configuration": {
       "title": "Vitest",
       "properties": {

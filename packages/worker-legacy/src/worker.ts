@@ -124,7 +124,13 @@ export class ExtensionWorker implements ExtensionWorkerTransport {
     specs: string[] | ExtensionTestSpecification[] | undefined,
   ): Promise<ExtensionTestSpecification[]> {
     if (!specs || typeof specs[0] === 'string') {
-      const files = await this.globTestSpecifications(specs as string[] | undefined)
+      let files = await this.globTestSpecifications(specs as string[] | undefined)
+      if (!specs && this.vitest.config.related) {
+        // keeps only the tests that import "related" files,
+        // private in Vitest 3, but available in every legacy version
+        const ctx = this.vitest as any
+        files = await (ctx.specifications ?? ctx).filterTestsBySource(files)
+      }
       return files.map<ExtensionTestSpecification>((spec) => {
         const project = spec[0]
         const file = spec[1]
