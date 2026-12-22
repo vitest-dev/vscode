@@ -1,5 +1,4 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import type { Server } from 'node:http'
 import type WebSocket from 'ws'
 import type { ResolvedMeta } from '../apiProcess'
 import type { VitestPackage } from './pkg'
@@ -67,6 +66,10 @@ export async function createVitestProcess(pkg: VitestPackage, options?: ProcessS
     cwd: pkg.cwd,
   })
 
+  vitest.on('exit', () => {
+    server.close(createErrorLogger('Failed to close server'))
+  })
+
   vitest.stdout?.on('data', (d) => {
     const content = d.toString()
     log.worker('info', content)
@@ -94,16 +97,22 @@ export async function createVitestProcess(pkg: VitestPackage, options?: ProcessS
     vitest.on('error', onError)
 
     waitForWsConnection(wss, pkg, 'child_process', options)
-      .then((meta) => {
-        const process = new ExtensionChildProcess(vitest, server, meta.ws)
-        resolve({
-          ...meta,
-          process,
-        })
-      }, reject)
+      .then(
+        (meta) => {
+          const process = new ExtensionChildProcess(vitest, meta.ws)
+          resolve({
+            ...meta,
+            process,
+          })
+        },
+        (error) => {
+          vitest.kill()
+          reject(error)
+        },
+      )
       .finally(() => {
         vitest.off('exit', onExit)
-        vitest.off('exit', onError)
+        vitest.off('error', onError)
       })
   })
 }
@@ -111,12 +120,8 @@ export async function createVitestProcess(pkg: VitestPackage, options?: ProcessS
 class ExtensionChildProcess implements ExtensionWorkerProcess {
   constructor(
     private child: ChildProcessWithoutNullStreams,
-    server: Server,
     ws: WebSocket,
   ) {
-    child.on('exit', () => {
-      server.close(createErrorLogger('Failed to close server'))
-    })
     // stop the process if websocket connection was somehow closed
     ws.on('close', () => {
       if (!child.killed) {

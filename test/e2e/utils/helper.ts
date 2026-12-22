@@ -18,6 +18,7 @@ type LaunchFixture = (options: {
   extensionPath?: string
   workspacePath?: string
   trace?: 'on' | 'off'
+  settings?: Record<string, unknown>
 }) => Promise<
   Context & {
     step: (name: string, fn: (context: Context) => void | Promise<void>) => Promise<void>
@@ -52,6 +53,7 @@ export const test = baseTest.extend<{ launch: LaunchFixture; taskName: string; l
           'window.menuStyle': 'custom',
           // an active chat session prevents VS Code from closing
           'chat.disableAIFeatures': true,
+          ...options.settings,
         }),
       )
       // inherited from the extension host when tests run in a terminal inside

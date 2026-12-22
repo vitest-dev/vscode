@@ -219,11 +219,11 @@ export async function debugTests(
         }
       },
       (err) => {
-        if (err.message.startsWith('[birpc] rpc is closed')) {
-          deferredPromise.resolve()
-          return
+        for (const session of debugManager.sessions) {
+          if (session.configuration.__vitestId === debugId) {
+            vscode.debug.stopDebugging(session)
+          }
         }
-
         deferredPromise.reject(err)
       },
       { sendLog: true },

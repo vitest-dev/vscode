@@ -1,4 +1,4 @@
-import { readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { beforeAll, beforeEach, describe, onTestFailed } from 'vitest'
@@ -466,3 +466,83 @@ test.skipIf(process.env.TEST_LEGACY)('opens trace view', async ({ launch }) => {
   await expect(traceView).toBeVisible()
   await expect(traceViewFrame.getByRole('button', { name: 'Submit FOO' })).toBeVisible()
 })
+
+describe('worker processes', () => {
+  const sample = 'samples/process-cleanup'
+  const processesFile = `${sample}/processes.txt`
+
+  beforeEach(() => {
+    // the sample config records every worker that loads it
+    addFile(processesFile, '')
+  })
+
+  for (const shellType of ['child_process', 'terminal']) {
+    test(`are closed when Vitest fails to start (${shellType})`, async ({ launch, logPath }) => {
+      await launch({
+        workspacePath: sample,
+        settings: {
+          'vitest.shellType': shellType,
+          'vitest.nodeEnv': { VITEST_E2E_FAIL_TO_START: 'true' },
+        },
+      })
+
+      await expect
+        .poll(() => (existsSync(logPath) ? readFileSync(logPath, 'utf-8') : ''))
+        .toContain('Vitest failed to start')
+      // in the terminal, the parent process is the shell, so it has to be closed too
+      await expectProcessesToExit(processesFile, shellType === 'terminal')
+    })
+  }
+
+  test('are closed after running tests in the terminal', async ({ launch }) => {
+    const { tester } = await launch({
+      workspacePath: sample,
+      settings: { 'vitest.shellType': 'terminal' },
+    })
+
+    await tester.tree.expand('test/basic.test.ts')
+    const item = tester.tree.getFileItem('basic.test.ts')
+    await expect(item).toHaveTests({ passes: 'waiting' })
+
+    await tester.runAllTests()
+
+    await expect(tester.tree.getResultsLocator()).toHaveText('1/1')
+    await expect(item).toHaveState('passed')
+    await expectProcessesToExit(processesFile, true)
+  })
+
+  test('debug process is closed when Vitest fails to start', async ({ launch }) => {
+    const { page, tester } = await launch({
+      workspacePath: sample,
+      // only the debug process fails, so the tests are still resolved
+      settings: { 'vitest.debugNodeEnv': { VITEST_E2E_FAIL_TO_START: 'true' } },
+    })
+
+    await tester.tree.expand('test')
+    await tester.tree.getFileItem('basic.test.ts').debug()
+
+    await expect(page.getByText('Vitest failed to start').first()).toBeVisible()
+    await expectProcessesToExit(processesFile, false)
+  })
+})
+
+async function expectProcessesToExit(file: string, includeParent: boolean) {
+  const pids = readFileSync(file, 'utf-8')
+    .split('\n')
+    .filter(Boolean)
+    .flatMap((line) => {
+      const [pid, ppid] = line.split(' ').map(Number)
+      return includeParent ? [pid, ppid] : [pid]
+    })
+  expect(pids).not.toHaveLength(0)
+  await expect.poll(() => pids.filter(isRunning), { timeout: 10_000 }).toEqual([])
+}
+
+function isRunning(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error: any) {
+    return error.code === 'EPERM'
+  }
+}
