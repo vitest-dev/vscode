@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   lint:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3
@@ -35,7 +35,7 @@ jobs:
 
     strategy:
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         node-version: [22.x]
 
     steps:
@@ -56,6 +56,13 @@ jobs:
       - run: pnpm exec playwright install chromium
       - run: pnpm build
 
+      # VS Code needs a display to start
+      - name: start xvfb
+        if: runner.os == 'Linux'
+        run: |
+          Xvfb :99 -screen 0 1920x1080x24 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
       - name: test
         run: pnpm test
 
@@ -74,7 +81,7 @@ jobs:
 
     strategy:
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         node-version: [22.x]
 
     steps:
@@ -96,6 +103,13 @@ jobs:
 
       - run: pnpm install --prefer-offline --no-frozen-lockfile
       - run: pnpm build
+
+      # VS Code needs a display to start
+      - name: start xvfb
+        if: runner.os == 'Linux'
+        run: |
+          Xvfb :99 -screen 0 1920x1080x24 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
 
       - name: test
         run: pnpm test
