@@ -350,6 +350,40 @@ describe('continuous testing', () => {
       divide: 'passed',
     })
   })
+
+  // https://github.com/vitest-dev/vscode/issues/823
+  test.skipIf(process.env.TEST_LEGACY)(
+    'every edit starts a single run in browser mode',
+    async ({ launch, logPath }) => {
+      const { tester } = await launch({
+        workspacePath: './samples/browser-v5',
+      })
+      const countLogs = (message: string) =>
+        readFileSync(logPath, 'utf-8').split(message).length - 1
+
+      await tester.tree.expand('basic.test.ts [chromium]')
+      const item = tester.tree.getFileItem('basic.test.ts', 'chromium')
+      const tests = ['records a trace', 'records a second trace']
+      await expect(item).toHaveTests({ [tests[0]]: 'waiting', [tests[1]]: 'waiting' })
+
+      await item.toggleContinuousRun()
+
+      for (const run of [1, 2, 3]) {
+        editFile('samples/browser-v5/basic.test.ts', (content) => `${content}\n`)
+
+        // the tests keep the state of the previous run, so check that this run has finished
+        await expect.poll(() => countLogs('Ending test run'), { timeout: 15_000 }).toBe(run)
+        for (const name of tests) {
+          expect(countLogs(`Marking "${name}" as passed`)).toBe(run)
+        }
+      }
+
+      // the extra run used to start after the last one has finished
+      await new Promise((resolve) => setTimeout(resolve, 2_000))
+      expect(countLogs('Starting a test run because')).toBe(3)
+      await expect(item).toHaveTests({ [tests[0]]: 'passed', [tests[1]]: 'passed' })
+    },
+  )
 })
 
 test('deno runtime', async ({ launch }) => {
