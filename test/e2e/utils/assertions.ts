@@ -19,13 +19,26 @@ function getTitleFromState(state: TestState) {
   }
 }
 
+function escapeRegExp(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 expect.extend({
   async toHaveState(item: TesterTestItem, state: TestState) {
-    const title = await item.locator.getAttribute('aria-label')
-    const pass = !!(title && title.includes(getTitleFromState(state)))
+    // VS Code updates the label after the results summary and the icon,
+    // so it can still have the previous state for a moment
+    const label = new RegExp(escapeRegExp(getTitleFromState(state)))
+    const assertion = this.isNot ? expect(item.locator).not : expect(item.locator)
+    const matches = await assertion.toHaveAttribute('aria-label', label, { timeout: 10_000 }).then(
+      () => true,
+      () => false,
+    )
+    const title = matches
+      ? null
+      : await item.locator.getAttribute('aria-label', { timeout: 1_000 }).catch(() => null)
 
     return {
-      pass,
+      pass: matches !== this.isNot,
       message: () =>
         `${this.utils.matcherHint('toHaveState', title, state, { isNot: this.isNot })}\n\n` +
         `Locator: ${item.locator}\n` +
