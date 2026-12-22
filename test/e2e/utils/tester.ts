@@ -45,7 +45,8 @@ class TesterTree {
     const label = project ? `${name} [${project}]` : name
     return new TesterTestItem(
       name,
-      this.page.locator(`[aria-label*="${label} ("]`),
+      // VS Code can attach failed tests to the chat with a similar label
+      this.page.locator(`[role="treeitem"][aria-label*="${label} ("]`),
       this.page,
       project,
       this.logPath,
