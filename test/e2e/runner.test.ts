@@ -467,6 +467,28 @@ test.skipIf(process.env.TEST_LEGACY)('opens trace view', async ({ launch }) => {
   await expect(traceViewFrame.getByRole('button', { name: 'Submit FOO' })).toBeVisible()
 })
 
+// the sample uses Vitest 3 because Vitest 5 inverts the result before reporting it
+test('test.fails has the state of the final result', async ({ launch }) => {
+  const { tester } = await launch({
+    workspacePath: './samples/expected-fail',
+  })
+
+  await tester.tree.expand('test/fails.test.ts')
+  const item = tester.tree.getFileItem('fails.test.ts')
+  await expect(item).toHaveTests({
+    'expected failure': 'waiting',
+    'unexpected pass': 'waiting',
+  })
+
+  await tester.runAllTests()
+
+  await expect(tester.tree.getResultsLocator()).toHaveText('1/2')
+  await expect(item).toHaveTests({
+    'expected failure': 'passed',
+    'unexpected pass': 'failed',
+  })
+})
+
 describe('worker processes', () => {
   const sample = 'samples/process-cleanup'
   const processesFile = `${sample}/processes.txt`

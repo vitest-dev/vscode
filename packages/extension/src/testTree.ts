@@ -374,7 +374,7 @@ export class TestTree extends vscode.Disposable {
       // see src/worker/collect.ts:172
       const isDynamic = (task as any).dynamic
       if (task.type === 'suite') TestSuite.register(testItem, parent, fileData, isDynamic)
-      else if (isTest(task)) TestCase.register(testItem, parent, fileData, isDynamic)
+      else if (isTest(task)) TestCase.register(testItem, parent, fileData, isDynamic, task.fails)
 
       if (isDynamic) {
         testItem.description = 'pattern'

@@ -34,6 +34,19 @@ export interface TestRunObserver {
   beforeDispose?: (api: VitestProcessAPI) => Promise<void>
 }
 
+// Vitest <5 can report the failure of `test.fails` before it inverts the result,
+// and VS Code doesn't allow changing the state from "failed" to "passed".
+// The duration is set only after the result is inverted.
+function isProvisionalFailure(test: vscode.TestItem, result: RunnerTaskResult) {
+  const data = getTestData(test)
+  return (
+    data instanceof TestCase &&
+    data.fails &&
+    result.state === 'fail' &&
+    result.duration === undefined
+  )
+}
+
 export class TestRunner extends vscode.Disposable {
   protected testRun: vscode.TestRun | undefined
   // The request tied to the testRun
@@ -350,6 +363,11 @@ export class TestRunner extends vscode.Disposable {
   }
 
   private markTestCase(testRun: vscode.TestRun, test: vscode.TestItem, result: RunnerTaskResult) {
+    if (isProvisionalFailure(test, result)) {
+      log.verbose?.(`Ignoring the failure of "${test.label}" until the test is finished`)
+      return
+    }
+
     setTestErrors(test, result.errors as TestError[])
 
     switch (result.state) {
