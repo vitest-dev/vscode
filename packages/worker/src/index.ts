@@ -65,7 +65,7 @@ export async function initVitest(
     reporter: undefined,
     ui: false,
     includeTaskLocation: true,
-    related: meta.related ? [meta.related] : undefined,
+    related: meta.related,
     experimental: {
       importDurations: {
         limit: Infinity,

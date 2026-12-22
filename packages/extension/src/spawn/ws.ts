@@ -28,7 +28,7 @@ export interface ProcessSpawnOptions {
   coverage?: boolean
   sendLog?: boolean
   projects?: string[]
-  related?: string
+  related?: string[]
 }
 
 export function waitForWsConnection(

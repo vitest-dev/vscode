@@ -4,6 +4,7 @@ import path, { resolve } from 'node:path'
 import { _electron } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { test as baseTest, inject } from 'vitest'
+import { resolveLaunchOptions } from '../../headless/index.mjs'
 import { VSCodeTester } from './tester'
 
 // based on
@@ -39,7 +40,7 @@ export const test = baseTest.extend<{ launch: LaunchFixture; taskName: string; l
     const teardowns: (() => Promise<void>)[] = []
 
     await use(async (options) => {
-      const executablePath = inject('executablePath')
+      const { executablePath, env: launchEnv } = resolveLaunchOptions(inject('executablePath'))
       const extensionPath = options.extensionPath ?? defaultConfig.VSCODE_E2E_EXTENSION_PATH
       const workspacePath = options.workspacePath ?? defaultConfig.VSCODE_E2E_WORKSPACE_PATH
       const trace = (options.trace ?? defaultConfig.VSCODE_E2E_TRACE) === 'on'
@@ -63,6 +64,7 @@ export const test = baseTest.extend<{ launch: LaunchFixture; taskName: string; l
         executablePath,
         env: {
           ...env,
+          ...launchEnv,
           VITEST_VSCODE_E2E_LOG_FILE: logPath,
           VITEST_VSCODE_LOG: 'verbose',
         },

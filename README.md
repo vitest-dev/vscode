@@ -125,6 +125,18 @@ You can also type the same command in the quick picker while the file is open.
 
 You can run all tests that import the current file by using the "Run Related Tests" command. Its triggers are visible in the same places as "Reveal in Test Explorer".
 
+### Agent Tools
+
+VS Code agents can already run your tests with the built-in `runTests` tool. The extension adds tools for what is specific to Vitest (requires VS Code 1.95 or higher):
+
+| Tool | Reference in chat | Description |
+|------|-------------------|-------------|
+| `vitest_runRelatedTests` | `#vitestRelated` | Runs only the tests that import the given source files. |
+| `vitest_updateSnapshots` | `#vitestUpdateSnapshots` | Updates snapshots of the given test files, or only of the given tests. |
+| `vitest_inspectModule` | `#vitestInspectModule` | Runs the tests that import a module and shows how long its imports took, where they were resolved, and, if requested, the transformed code. Requires Vitest 4 or higher. |
+
+Every tool runs your code, so VS Code asks for a confirmation first. The tools are available only to agents that support VS Code language model tools.
+
 ### Import Breakdown
 
 If you use Vitest 4.1 or higher, during continuous runs the extension will show how long it took to load the module on the same line where the import is defined. This number includes transform time and evaluation time, including static imports.
