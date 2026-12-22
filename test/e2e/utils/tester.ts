@@ -130,7 +130,8 @@ export class TesterTestItem {
   }
 
   async navigate() {
-    await this.locator.click({ force: true })
+    // click on the label, the center can be covered by the action buttons
+    await this.locator.click({ force: true, position: { x: 50, y: 10 } })
     await this.locator.press('Alt+Enter')
     // await this.locator.getByLabel(/Go to Test/).click()
     // wait until the page is navigated
