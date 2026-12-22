@@ -253,6 +253,7 @@ export class VitestProcessAPI {
       rpc: meta.rpc,
       process: meta.process,
       handlers: meta.handlers,
+      kill: () => meta.process.kill?.(),
       dispose: async () => {
         this.currentMeta = undefined
         await meta.dispose().catch((err) => {
@@ -319,6 +320,8 @@ export interface RunHandle {
   rpc: VitestExtensionRPC
   process: ExtensionWorkerProcess
   handlers: ResolvedMeta['handlers']
+  /** Not available if the process is managed by someone else (the debug session). */
+  kill?: () => void
   dispose: () => Promise<void>
 }
 

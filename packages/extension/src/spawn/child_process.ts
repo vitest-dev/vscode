@@ -134,6 +134,10 @@ class ExtensionChildProcess implements ExtensionWorkerProcess {
     return this.child.exitCode != null
   }
 
+  kill() {
+    this.child.kill()
+  }
+
   onExit(listener: (code: number | null) => void, options?: { once?: boolean }) {
     const method = options?.once ? 'once' : 'on'
     this.child[method]('exit', listener)

@@ -160,6 +160,10 @@ export class ExtensionTerminalProcess implements ExtensionWorkerProcess {
     setTimeout(() => this.terminal.dispose(), 1)
   }
 
+  kill() {
+    this.close()
+  }
+
   onExit(listener: (code: number | null) => void) {
     const disposable = this._onDidExit.event(listener)
     return () => {
