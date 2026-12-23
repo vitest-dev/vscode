@@ -138,6 +138,11 @@
         "category": "Vitest"
       },
       {
+        "title": "Run Tests Declared on Changed Lines",
+        "command": "vitest.runChangedDeclarations",
+        "category": "Vitest"
+      },
+      {
         "title": "Run Related Tests",
         "command": "vitest.runRelatedTests",
         "category": "Vitest"
@@ -186,6 +191,11 @@
         {
           "command": "vitest.openTransformedModule",
           "when": "vitest.environmentsSupported",
+          "group": "vitest"
+        },
+        {
+          "command": "vitest.runChangedDeclarations",
+          "when": "resourcePath in vitest.testFiles",
           "group": "vitest"
         },
         {
