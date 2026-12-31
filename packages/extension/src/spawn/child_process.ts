@@ -13,6 +13,7 @@ import { getConfig } from '../config'
 import { workerPath } from '../constants'
 import { createErrorLogger, log } from '../log'
 import { findRuntimeExecutable, formatPkg, showVitestError } from '../utils'
+import { onTextData } from './textStream'
 import { waitForWsConnection } from './ws'
 
 export async function createVitestProcess(pkg: VitestPackage, options?: ProcessSpawnOptions) {
@@ -70,12 +71,10 @@ export async function createVitestProcess(pkg: VitestPackage, options?: ProcessS
     server.close(createErrorLogger('Failed to close server'))
   })
 
-  vitest.stdout?.on('data', (d) => {
-    const content = d.toString()
+  onTextData(vitest.stdout, (content) => {
     log.worker('info', content)
   })
-  vitest.stderr?.on('data', (chunk) => {
-    const string = chunk.toString()
+  onTextData(vitest.stderr, (string) => {
     log.worker('error', string)
     if (string.startsWith(' MISSING DEPENDENCY')) {
       const error = string.split(/\r?\n/, 1)[0].slice(' MISSING DEPENDENCY'.length)
